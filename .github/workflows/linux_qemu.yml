@@ -1,0 +1,68 @@
+# Copyright (c) 2026 TheHPXProject
+#
+# SPDX-License-Identifier: BSL-1.0
+# Distributed under the Boost Software License, Version 1.0. (See accompanying
+# file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
+
+name: Linux CI (RISC-V, QEMU)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: VLEN ${{ matrix.length }}, ${{ matrix.build_type }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        length: [128, 256, 512, 1024]
+        build_type: [Debug, Release]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the cross compiler and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+              cmake g++-14-riscv64-linux-gnu ninja-build qemu-user
+          riscv64-linux-gnu-g++-14 --version
+          qemu-riscv64 --version
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -GNinja \
+              -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/toolchains/riscv64-linux-gnu-qemu.cmake" \
+              -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+              -DCMAKE_CXX_FLAGS=-Werror \
+              -DCMAKE_INSTALL_PREFIX="$PWD/install" \
+              -DRVV_LENGTH=${{ matrix.length }}
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Test the installed library
+        run: |
+          cmake --install build
+          cmake -S tests/install -B build-install -GNinja \
+              -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/toolchains/riscv64-linux-gnu-qemu.cmake" \
+              -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+              -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+              -DRVV_ROOT="$PWD/install" \
+              -DRVV_LENGTH=${{ matrix.length }}
+          cmake --build build-install
+          ctest --test-dir build-install --output-on-failure
