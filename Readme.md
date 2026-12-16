@@ -91,6 +91,9 @@ was configured with.
   `interleave_odd`, `select_even`, `select_odd`, `lower_half`, `upper_half`,
   `swap_adjacent`, and `blend_adjacent`.
 
+GCC turns `x * y + z` into one fused instruction for packs, as it does for
+scalars (`-ffp-contract=off` prevents that).
+
 The `where()` expressions of `std::experimental::simd` aren't provided, use
 `choose` or `mask_assign`.
 

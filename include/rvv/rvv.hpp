@@ -717,6 +717,24 @@ namespace rvv::experimental {
 
         static constexpr bool is_floating_point = std::is_floating_point_v<T>;
 
+        // +, -, and * use the operators of the compiler's vector types instead
+        // of intrinsics: GCC fuses x * y + z into one instruction for these, as
+        // it does for scalars (-ffp-contract). Integers are unsigned here, so
+        // that they wrap around. All lanes of the registers are computed, also
+        // those beyond the size of the pack.
+        using arithmetic_element =
+            typename std::conditional_t<is_floating_point,
+                std::type_identity<element>,
+                detail::rvv_integer<sizeof(T), false>>::type;
+        using arithmetic_type __attribute__((vector_size(pack_traits::lmul *
+            __riscv_v_fixed_vlen / 8))) = arithmetic_element;
+
+        static RVV_FORCEINLINE arithmetic_type arithmetic(
+            simd const& x) noexcept
+        {
+            return reinterpret_cast<arithmetic_type>(x.vec);
+        }
+
     public:
         using value_type = T;
         using abi_type = Abi;
@@ -907,28 +925,22 @@ namespace rvv::experimental {
         friend RVV_FORCEINLINE simd operator+(
             simd const& x, simd const& y) noexcept
         {
-            if constexpr (is_floating_point)
-                return from_native(__riscv_vfadd(x.vec, y.vec, size()));
-            else
-                return from_native(__riscv_vadd(x.vec, y.vec, size()));
+            return from_native(
+                reinterpret_cast<native_type>(arithmetic(x) + arithmetic(y)));
         }
 
         friend RVV_FORCEINLINE simd operator-(
             simd const& x, simd const& y) noexcept
         {
-            if constexpr (is_floating_point)
-                return from_native(__riscv_vfsub(x.vec, y.vec, size()));
-            else
-                return from_native(__riscv_vsub(x.vec, y.vec, size()));
+            return from_native(
+                reinterpret_cast<native_type>(arithmetic(x) - arithmetic(y)));
         }
 
         friend RVV_FORCEINLINE simd operator*(
             simd const& x, simd const& y) noexcept
         {
-            if constexpr (is_floating_point)
-                return from_native(__riscv_vfmul(x.vec, y.vec, size()));
-            else
-                return from_native(__riscv_vmul(x.vec, y.vec, size()));
+            return from_native(
+                reinterpret_cast<native_type>(arithmetic(x) * arithmetic(y)));
         }
 
         friend RVV_FORCEINLINE simd operator/(
