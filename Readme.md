@@ -92,7 +92,18 @@ was configured with.
   `swap_adjacent`, and `blend_adjacent`.
 
 GCC turns `x * y + z` into one fused instruction for packs, as it does for
-scalars (`-ffp-contract=off` prevents that).
+scalars. `-ffp-contract=off` prevents that for scalars, but not for packs: GCC
+14.1 to 14.4, 15.1 to 15.3, 16.1, and 16.2 fuse operations on vectors of a fixed
+length regardless of the flag
+([bug 126932](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=126932), fixed on the
+release branches in September 2026). With these versions and this flag the
+results of packs and scalars can differ in the last bits.
+
+Define `RVV_NO_FP_CONTRACT` together with `-ffp-contract=off` to prevent it for
+packs as well: `+`, `-`, and `*` use intrinsics then, which GCC doesn't fuse.
+Every fused operation becomes two instructions. Define it for the whole program,
+and not without the flag, as the scalars are still fused then. It has no effect
+on loops that GCC vectorizes itself.
 
 The `where()` expressions of `std::experimental::simd` aren't provided, use
 `choose` or `mask_assign`.

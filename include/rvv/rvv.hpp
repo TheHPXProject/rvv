@@ -738,6 +738,14 @@ namespace rvv::experimental {
             return reinterpret_cast<arithmetic_type>(x.vec);
         }
 
+        // GCC doesn't fuse intrinsics. Its releases up to 14.4, 15.3, and 16.2
+        // ignore -ffp-contract=off for the operators (GCC bug 126932).
+#if defined(RVV_NO_FP_CONTRACT)
+        static constexpr bool use_intrinsics = is_floating_point;
+#else
+        static constexpr bool use_intrinsics = false;
+#endif
+
     public:
         using value_type = T;
         using abi_type = Abi;
@@ -928,22 +936,31 @@ namespace rvv::experimental {
         friend RVV_FORCEINLINE simd operator+(
             simd const& x, simd const& y) noexcept
         {
-            return from_native(
-                reinterpret_cast<native_type>(arithmetic(x) + arithmetic(y)));
+            if constexpr (use_intrinsics)
+                return from_native(__riscv_vfadd(x.vec, y.vec, size()));
+            else
+                return from_native(reinterpret_cast<native_type>(
+                    arithmetic(x) + arithmetic(y)));
         }
 
         friend RVV_FORCEINLINE simd operator-(
             simd const& x, simd const& y) noexcept
         {
-            return from_native(
-                reinterpret_cast<native_type>(arithmetic(x) - arithmetic(y)));
+            if constexpr (use_intrinsics)
+                return from_native(__riscv_vfsub(x.vec, y.vec, size()));
+            else
+                return from_native(reinterpret_cast<native_type>(
+                    arithmetic(x) - arithmetic(y)));
         }
 
         friend RVV_FORCEINLINE simd operator*(
             simd const& x, simd const& y) noexcept
         {
-            return from_native(
-                reinterpret_cast<native_type>(arithmetic(x) * arithmetic(y)));
+            if constexpr (use_intrinsics)
+                return from_native(__riscv_vfmul(x.vec, y.vec, size()));
+            else
+                return from_native(reinterpret_cast<native_type>(
+                    arithmetic(x) * arithmetic(y)));
         }
 
         friend RVV_FORCEINLINE simd operator/(
