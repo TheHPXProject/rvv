@@ -126,3 +126,7 @@ Tenstorrent Blackhole p150a card.
 
 Distributed under the
 [Boost Software License, Version 1.0](http://www.boost.org/LICENSE_1_0.txt).
+
+Parts of the library are adapted from [sve](https://github.com/TheHPXProject/sve),
+Copyright (c) 2022 Srinivas Yadav, under the [MIT License](LICENSE_MIT.txt). The
+files with adapted code say so at their top.
