@@ -18,6 +18,7 @@ set(unit_tests
     index_series
     permute
     compress
+    no_fp_contract
 )
 
 foreach(unit_test ${unit_tests})
@@ -28,3 +29,9 @@ foreach(unit_test ${unit_tests})
   # (runs with CMAKE_CROSSCOMPILING_EMULATOR when cross-compiling)
   add_test(NAME ${target} COMMAND ${target})
 endforeach()
+
+# RVV_NO_FP_CONTRACT is meant to be used together with this flag
+target_compile_definitions(
+  no_fp_contract_unit_test PRIVATE RVV_NO_FP_CONTRACT
+)
+target_compile_options(no_fp_contract_unit_test PRIVATE -ffp-contract=off)

@@ -99,6 +99,12 @@ length regardless of the flag
 release branches in September 2026). With these versions and this flag the
 results of packs and scalars can differ in the last bits.
 
+Define `RVV_NO_FP_CONTRACT` together with `-ffp-contract=off` to prevent it for
+packs as well: `+`, `-`, and `*` use intrinsics then, which GCC doesn't fuse.
+Every fused operation becomes two instructions. Define it for the whole program,
+and not without the flag, as the scalars are still fused then. It has no effect
+on loops that GCC vectorizes itself.
+
 The `where()` expressions of `std::experimental::simd` aren't provided, use
 `choose` or `mask_assign`.
 
