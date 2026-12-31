@@ -17,6 +17,9 @@
 // one vector length (-mrvv-vector-bits=zvl, which makes the compiler define
 // __riscv_v_fixed_vlen), and doesn't run correctly on hardware with another.
 //
+// RVV 0.7.1, the draft that some processors implement, is supported as well
+// (-march=rv64gc_xtheadvector). Code for one doesn't run on the other.
+//
 // A pack is held in a group of 1, 2, 4, or 8 vector registers (LMUL), the
 // smallest one its lanes fit into. Native packs fill one register, but have at
 // most 64 lanes (the lanes of a mask are the bits of a std::uint64_t in
@@ -102,6 +105,21 @@ namespace rvv::experimental {
             return vl;
         }
 
+        // RVV 0.7.1 (the draft that for instance the XuanTie C920 cores have,
+        // GCC calls it xtheadvector) differs from RVV 1.0 in three ways that
+        // matter here:
+        // - lane i of a mask is bit i * SEW / LMUL of the register, not bit i,
+        // - the lanes after the vector length are set to zero, the intrinsics
+        //   ending in _tu don't keep them,
+        // - moving a lane to an integer register doesn't extend its sign.
+#if defined(__riscv_xtheadvector)
+        inline constexpr bool rvv_draft_0_7 = true;
+        static_assert(rvv_register_bits == 128,
+            "rvv supports RVV 0.7.1 for registers of 128 bits only");
+#else
+        inline constexpr bool rvv_draft_0_7 = false;
+#endif
+
         ////////////////////////////////////////////////////////////////////////
         // The type the intrinsics use for lanes of type T: there are distinct
         // types of the same representation (long and long long, char and signed
@@ -167,6 +185,93 @@ namespace rvv::experimental {
 
         template <typename T>
         using rvv_element_t = typename rvv_element<T>::type;
+
+        ////////////////////////////////////////////////////////////////////////
+        // A mask register from and to an integer that has lane i in bit i,
+        // Ratio is the number of register bits for each lane (SEW / LMUL)
+#if defined(__riscv_xtheadvector)
+        // the lowest Width bits of every group of Distance bits
+        template <std::size_t Width, std::size_t Distance>
+        inline constexpr std::uint64_t rvv_bit_groups = [] {
+            std::uint64_t bits = 0;
+            for (std::size_t i = 0; i < 64; i += Distance)
+                bits |= (~std::uint64_t(0) >> (64 - Width)) << i;
+            return bits;
+        }();
+
+        // bit i of the lowest 64 / Ratio bits moves to bit i * Ratio
+        template <std::size_t Ratio, std::size_t Width = 32 / Ratio>
+        constexpr std::uint64_t rvv_spread_bits(
+            std::uint64_t const bits) noexcept
+        {
+            if constexpr (Width == 0)
+                return bits;
+            else
+                return rvv_spread_bits<Ratio, Width / 2>(
+                    (bits | (bits << (Width * (Ratio - 1)))) &
+                    rvv_bit_groups<Width, Width * Ratio>);
+        }
+
+        // bit i * Ratio moves to bit i, the bits between them have to be zero
+        template <std::size_t Ratio, std::size_t Width = 1>
+        constexpr std::uint64_t rvv_compact_bits(
+            std::uint64_t const bits) noexcept
+        {
+            if constexpr (Width * Ratio == 64)
+                return bits;
+            else
+                return rvv_compact_bits<Ratio, 2 * Width>(
+                    (bits | (bits >> (Width * (Ratio - 1)))) &
+                    rvv_bit_groups<2 * Width, 2 * Width * Ratio>);
+        }
+
+        // the register has two parts of 64 bits, each with 64 / Ratio lanes
+        // (the lower part has all lanes of a pack if Ratio is one)
+        template <std::size_t Ratio>
+        RVV_FORCEINLINE vuint64m1_t rvv_mask_from_bits(
+            std::uint64_t const bits) noexcept
+        {
+            constexpr std::size_t lanes = 64 / Ratio;
+            constexpr std::uint64_t part = ~std::uint64_t(0) >> (64 - lanes);
+            std::uint64_t upper = 0;
+            if constexpr (lanes != 64)
+                upper = (bits >> lanes) & part;
+            return __riscv_vslide1up_vx_u64m1(
+                __riscv_vmv_s_x_u64m1(rvv_spread_bits<Ratio>(upper), 1),
+                rvv_spread_bits<Ratio>(bits & part), 2);
+        }
+
+        template <std::size_t Ratio>
+        RVV_FORCEINLINE std::uint64_t rvv_mask_to_bits(
+            vuint64m1_t const msk) noexcept
+        {
+            constexpr std::size_t lanes = 64 / Ratio;
+            constexpr std::uint64_t used = rvv_bit_groups<1, Ratio>;
+            std::uint64_t bits =
+                rvv_compact_bits<Ratio>(__riscv_vmv_x_s_u64m1_u64(msk) & used);
+            if constexpr (lanes != 64)
+            {
+                std::uint64_t const upper = __riscv_vmv_x_s_u64m1_u64(
+                    __riscv_vslidedown_vx_u64m1(msk, 1, 2));
+                bits |= rvv_compact_bits<Ratio>(upper & used) << lanes;
+            }
+            return bits;
+        }
+#else
+        template <std::size_t Ratio>
+        RVV_FORCEINLINE vuint64m1_t rvv_mask_from_bits(
+            std::uint64_t const bits) noexcept
+        {
+            return __riscv_vmv_s_x_u64m1(bits, 1);
+        }
+
+        template <std::size_t Ratio>
+        RVV_FORCEINLINE std::uint64_t rvv_mask_to_bits(
+            vuint64m1_t const msk) noexcept
+        {
+            return __riscv_vmv_x_s_u64m1_u64(msk);
+        }
+#endif
 
         ////////////////////////////////////////////////////////////////////////
         // The register types and those intrinsics that aren't overloaded on
@@ -243,16 +348,16 @@ namespace rvv::experimental {
         typedef vbool##ratio##_t type RVV_FIXED_BITS(                          \
             __riscv_v_fixed_vlen / ratio);                                     \
                                                                                \
-        /* bit i of the lowest 64 bits of a register is lane i of a mask */    \
+        /* bit i of the integer is lane i of the mask */                       \
         static RVV_FORCEINLINE type from_bits(                                 \
             std::uint64_t const bits) noexcept                                 \
         {                                                                      \
             return __riscv_vreinterpret_v_u64m1_b##ratio(                      \
-                __riscv_vmv_s_x_u64m1(bits, 1));                               \
+                rvv_mask_from_bits<ratio>(bits));                              \
         }                                                                      \
         static RVV_FORCEINLINE std::uint64_t to_bits(type const msk) noexcept  \
         {                                                                      \
-            return __riscv_vmv_x_s_u64m1_u64(                                  \
+            return rvv_mask_to_bits<ratio>(                                    \
                 __riscv_vreinterpret_v_b##ratio##_u64m1(msk));                 \
         }                                                                      \
         static RVV_FORCEINLINE type broadcast(                                 \
@@ -300,7 +405,16 @@ namespace rvv::experimental {
             if constexpr (requires { __riscv_vfmv_f(value); })
                 return __riscv_vfmv_f(value);
             else
-                return __riscv_vmv_x(value);
+            {
+                auto lane = __riscv_vmv_x(value);
+                if constexpr (rvv_draft_0_7)
+                {
+                    // the compiler takes the sign for extended, make it forget
+                    // what it knows about the register
+                    __asm__("" : "+r"(lane));
+                }
+                return lane;
+            }
         }
 
         // the bits 0, ..., lanes - 1 whose index has the bit group set
@@ -851,11 +965,24 @@ namespace rvv::experimental {
         {
             assert(idx < size());
 
-            // lane 0 of the second pack moves to lane idx, the lanes before
-            // and after it keep their values
-            vec = __riscv_vslideup_tu(vec,
-                registers::broadcast(static_cast<element>(val), 1), idx,
-                detail::rvv_length(idx + 1));
+            if constexpr (detail::rvv_draft_0_7)
+            {
+                using index =
+                    typename detail::rvv_integer<sizeof(T), false>::type;
+                vec = __riscv_vmerge(vec,
+                    registers::broadcast(static_cast<element>(val), size()),
+                    __riscv_vmseq(
+                        lane_indices(), static_cast<index>(idx), size()),
+                    size());
+            }
+            else
+            {
+                // lane 0 of the second pack moves to lane idx, the lanes before
+                // and after it keep their values
+                vec = __riscv_vslideup_tu(vec,
+                    registers::broadcast(static_cast<element>(val), 1), idx,
+                    detail::rvv_length(idx + 1));
+            }
         }
 
         // ----------------------------------------------------------------------
