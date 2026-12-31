@@ -48,6 +48,22 @@ The compiler gets the length from `-mrvv-vector-bits=zvl` and from `-march` or
 | 128 bits | `-march=rv64gcv -mrvv-vector-bits=zvl` |
 | 256 bits | `-march=rv64gcv_zvl256b -mrvv-vector-bits=zvl` |
 | SiFive X280 (512 bits) | `-mcpu=sifive-x280 -mrvv-vector-bits=zvl` |
+| RVV 0.7.1 (128 bits), see below | `-march=rv64gc_xtheadvector -mrvv-vector-bits=zvl` |
+
+### RVV 0.7.1
+
+Some processors, for instance those with XuanTie C920 cores, implement the draft
+0.7.1 of the vector extension, which isn't compatible with RVV 1.0: a program has
+to be compiled for one of the two. GCC has the draft as the extension
+`xtheadvector`, and provides the same intrinsics for it. The library uses it if
+`-march` contains it; with CMake set `RVV_ARCH=rv64gc_xtheadvector` and
+`RVV_LENGTH=128`. The interface is the same.
+
+- **Use GCC 15.3.** GCC 14.2 and 16.2 reject code of the library for it.
+- Reading and setting single lanes of a mask, and converting masks from and to
+  integers, needs a few more instructions than with RVV 1.0.
+- The CI doesn't cover it, as current versions of QEMU don't emulate the draft.
+  The tests were run on processors with it.
 
 ## Using the library
 

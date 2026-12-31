@@ -43,7 +43,7 @@ set(RVV_ARCH
     "rv64gcv"
     CACHE
       STRING
-      "Instruction set used with RVV_LENGTH, zvl<RVV_LENGTH>b is added to it"
+      "Instruction set used with RVV_LENGTH, zvl<RVV_LENGTH>b is added to it (except for xtheadvector, RVV 0.7.1)"
 )
 
 add_library(rvv INTERFACE)
@@ -57,11 +57,23 @@ target_include_directories(
 target_compile_features(rvv INTERFACE cxx_std_20)
 
 if(RVV_LENGTH)
+  # RVV 0.7.1 has no zvl extensions, the compiler assumes 128 bits
+  if(RVV_ARCH MATCHES "xtheadvector")
+    if(NOT RVV_LENGTH EQUAL 128)
+      message(
+        FATAL_ERROR
+          "RVV 0.7.1 (${RVV_ARCH}) is supported for RVV_LENGTH=128 only, not ${RVV_LENGTH}"
+      )
+    endif()
+    set(rvv_march ${RVV_ARCH})
+  else()
+    set(rvv_march ${RVV_ARCH}_zvl${RVV_LENGTH}b)
+  endif()
+
   message(STATUS "Using rvv length: ${RVV_LENGTH} (${RVV_ARCH})")
   target_compile_definitions(rvv INTERFACE RVV_LEN=${RVV_LENGTH})
   target_compile_options(
-    rvv INTERFACE "-march=${RVV_ARCH}_zvl${RVV_LENGTH}b"
-                  "-mrvv-vector-bits=zvl"
+    rvv INTERFACE "-march=${rvv_march}" "-mrvv-vector-bits=zvl"
   )
 else()
   message(STATUS "Using the rvv length selected by the compiler flags")
