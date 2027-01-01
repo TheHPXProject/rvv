@@ -37,6 +37,12 @@
     "rvv needs a fixed vector length: compile with -mrvv-vector-bits=zvl and the vector length of the hardware in -march or -mcpu (for instance -march=rv64gcv_zvl512b)"
 #endif
 
+// The version of the library, the same as in CMakeLists.txt. 0.1.0 doesn't
+// have these macros.
+#define RVV_VERSION_MAJOR 0
+#define RVV_VERSION_MINOR 2
+#define RVV_VERSION_PATCH 0
+
 #include <riscv_vector.h>
 
 #include <algorithm>

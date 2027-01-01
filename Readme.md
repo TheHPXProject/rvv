@@ -76,7 +76,7 @@ set(RVV_LENGTH 512)
 fetchcontent_declare(
   rvv
   GIT_REPOSITORY https://github.com/TheHPXProject/rvv.git
-  GIT_TAG v0.1.0
+  GIT_TAG v0.2.0
 )
 fetchcontent_makeavailable(rvv)
 
